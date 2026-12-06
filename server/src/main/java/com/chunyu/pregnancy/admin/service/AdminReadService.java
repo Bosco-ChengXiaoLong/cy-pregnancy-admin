@@ -20,6 +20,8 @@ public interface AdminReadService {
 
   Map<String, Object> user(String uuid);
 
+  Map<String, Object> healthRecords(String uuid, int offset, int limit);
+
   Map<String, Object> userStats(int days);
 
   Map<String, Object> health();

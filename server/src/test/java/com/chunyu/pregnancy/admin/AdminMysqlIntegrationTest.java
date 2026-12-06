@@ -111,6 +111,7 @@ class AdminMysqlIntegrationTest {
   @Autowired AdminBootstrap bootstrap;
   @Autowired AdminAuthProperties properties;
   @SpyBean AuditWriter audit;
+  @SpyBean com.chunyu.pregnancy.admin.service.impl.AdminReadServiceImpl readService;
   private String security;
   private String editor;
   private String reviewer;
@@ -137,6 +138,59 @@ class AdminMysqlIntegrationTest {
     editor = fixture("edit_" + suffix, encoded, "content_editor");
     reviewer = fixture("review_" + suffix, encoded, "clinical_reviewer");
     publisher = fixture("pub_" + suffix, encoded, "publisher");
+  }
+
+  @Test
+  void healthRecordReadUsesDedicatedPermissionAndAuditsAttemptsWithoutPayload() throws Exception {
+    String target = UUID.randomUUID().toString();
+    String editorToken = login(editor);
+    call(
+        get("/admin/api/v1/users/" + target + "/health-records")
+            .header("Authorization", "Bearer " + editorToken),
+        403);
+    assertThat(jdbc.queryForObject(
+            "SELECT result_code FROM admin_audit_event WHERE resource_type='health_record' AND resource_uuid=? ORDER BY id DESC LIMIT 1",
+            String.class,
+            target))
+        .isEqualTo("denied");
+
+    jdbc.update(
+        "INSERT INTO admin_operator_role(operator_id,role_code) SELECT id,'health_data_reader' FROM admin_operator WHERE username=?",
+        security);
+    String securityToken = login(security);
+    org.mockito.Mockito.doReturn(map("items", Collections.singletonList(map(
+        "id", UUID.randomUUID().toString(),
+        "revision", 1,
+        "profile", map("state", "synthetic-health-fixture"))), "hasMore", false))
+        .when(readService).healthRecords(target, 0, 20);
+    String response = mvc.perform(
+            get("/admin/api/v1/users/" + target + "/health-records")
+                .header("Authorization", "Bearer " + securityToken))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.data.items[0].profile.state").value("synthetic-health-fixture"))
+        .andReturn().getResponse().getContentAsString();
+    assertThat(response).contains("synthetic-health-fixture");
+    assertThat(jdbc.queryForObject(
+            "SELECT result_code FROM admin_audit_event WHERE resource_type='health_record' AND resource_uuid=? ORDER BY id DESC LIMIT 1",
+            String.class,
+            target))
+        .isEqualTo("success");
+
+    org.mockito.Mockito.doThrow(new BizException(503, "USER_READ_UNAVAILABLE", "fixture unavailable"))
+        .when(readService).healthRecords(target, 0, 20);
+    call(
+        get("/admin/api/v1/users/" + target + "/health-records")
+            .header("Authorization", "Bearer " + securityToken),
+        503);
+    assertThat(jdbc.queryForObject(
+            "SELECT result_code FROM admin_audit_event WHERE resource_type='health_record' AND resource_uuid=? ORDER BY id DESC LIMIT 1",
+            String.class,
+            target))
+        .isEqualTo("failed");
+    assertThat(jdbc.queryForList(
+            "SELECT action,result_code,request_id FROM admin_audit_event WHERE resource_type='health_record' AND resource_uuid=?",
+            target)).hasSize(3);
   }
 
   @Test

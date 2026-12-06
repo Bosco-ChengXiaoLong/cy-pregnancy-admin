@@ -5,6 +5,9 @@ import com.chunyu.pregnancy.admin.dto.request.AdminListQuery;
 import com.chunyu.pregnancy.admin.dto.response.PageResponse;
 import com.chunyu.pregnancy.admin.security.CurrentOperator;
 import com.chunyu.pregnancy.admin.service.AdminReadService;
+import com.chunyu.pregnancy.admin.security.CurrentOperator;
+import com.chunyu.pregnancy.admin.service.support.AuditWriter;
+import com.chunyu.pregnancy.admin.common.exception.BizException;
 import java.util.*;
 import javax.validation.Valid;
 import javax.validation.constraints.*;
@@ -21,10 +24,12 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/admin/api/v1")
 public class AdminReadController {
   private final AdminReadService read;
+  private final AuditWriter audit;
 
   // 单一构造器由 Spring 自动注入依赖；final 字段表明这些依赖在构造后不再替换。
-  public AdminReadController(AdminReadService read) {
+  public AdminReadController(AdminReadService read, AuditWriter audit) {
     this.read = read;
+    this.audit = audit;
   }
 
   // 将下面的方法映射为 GET 查询接口，不在此声明中处理数据库事务。
@@ -84,6 +89,30 @@ public class AdminReadController {
   @PreAuthorize("hasAuthority('user:read')")
   public ApiResponse<Map<String, Object>> user(@PathVariable String uuid) {
     return ApiResponse.ok(read.user(uuid));
+  }
+
+  @GetMapping("/users/{uuid}/health-records")
+  public ApiResponse<Map<String, Object>> healthRecords(
+      @PathVariable String uuid,
+      @RequestParam(defaultValue = "0") int offset,
+      @RequestParam(defaultValue = "20") int limit,
+      javax.servlet.http.HttpServletResponse response) {
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Pragma", "no-cache");
+    Long actor = CurrentOperator.id();
+    String target = uuid != null && uuid.matches("^[0-9a-fA-F-]{36}$") ? uuid : "invalid";
+    if (!CurrentOperator.hasAuthority("health-record:read")) {
+      audit.record(actor, "health_record", target, "read", "denied");
+      throw new org.springframework.security.access.AccessDeniedException("health record permission required");
+    }
+    try {
+      Map<String, Object> value = read.healthRecords(uuid, offset, limit);
+      audit.record(actor, "health_record", target, "read", "success");
+      return ApiResponse.ok(value);
+    } catch (RuntimeException failure) {
+      audit.record(actor, "health_record", target, "read", "failed");
+      throw failure;
+    }
   }
 
   @GetMapping("/system/health")

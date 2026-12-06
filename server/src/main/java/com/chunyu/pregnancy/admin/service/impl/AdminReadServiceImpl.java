@@ -162,6 +162,20 @@ public class AdminReadServiceImpl implements AdminReadService {
     return bridge("/internal/admin/users/" + uuid, Collections.emptyMap());
   }
 
+  public Map<String, Object> healthRecords(String uuid, int offset, int limit) {
+    try {
+      java.util.UUID.fromString(uuid);
+    } catch (Exception e) {
+      throw new BizException(422, "UUID_INVALID", "用户标识无效");
+    }
+    if (offset < 0 || limit < 1 || limit > 20)
+      throw new BizException(422, "QUERY_INVALID", "健康档案分页参数无效");
+    Map<String, Object> params = new LinkedHashMap<>();
+    params.put("offset", offset);
+    params.put("limit", limit);
+    return bridge("/internal/admin/users/" + uuid + "/health-records", params);
+  }
+
   public Map<String, Object> userStats(int days) {
     return bridge("/internal/admin/user-stats", Collections.singletonMap("days", days));
   }

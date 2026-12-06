@@ -17,6 +17,13 @@ public final class CurrentOperator {
     return jwt().getClaimAsString("sid");
   }
 
+  public static boolean hasAuthority(String permission) {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    return authentication != null
+        && authentication.getAuthorities().stream()
+            .anyMatch(authority -> permission.equals(authority.getAuthority()));
+  }
+
   private static Jwt jwt() {
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
     if (authentication == null || !(authentication.getPrincipal() instanceof Jwt)) {
